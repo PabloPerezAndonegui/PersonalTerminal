@@ -98,6 +98,10 @@ test('una pata sin cotizacion: neto sin spread, y se dice', () => {
   const [f] = escanearParidad(mapa(snap('a', 'SOL', 100), cotizado('b', 'SOL', 100.95, 101.05)), METAS, new Map(), OPC);
   assert.equal(f?.spreadPct, null);
   assert.equal(f?.netIncludesSpread, false);
+  // El spread de la pata que si cotiza (0,1 %) se descuenta igual: bruto 1 %,
+  // comisiones 0,2 %, queda 0,7 %. Antes se perdonaba y salia 0,8 %.
+  assert.ok(Math.abs((f?.knownSpreadPct ?? 0) - 0.099) < 0.001);
+  assert.ok(Math.abs((f?.netAtZeroPct ?? 0) - 0.7) < 0.002);
 });
 
 test('la comision propia manda sobre la del registro, y rellena la que falta', () => {

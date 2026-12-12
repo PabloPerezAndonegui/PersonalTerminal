@@ -52,7 +52,7 @@ export const REGISTRY: ReadonlyMap<string, RegistryEntry> = new Map<string, Regi
  *
  * El registro de arriba es lo que la app SABE leer; esto es lo que lee. Los que
  * no estan aqui siguen en el codigo, probados y listos, pero no gastan
- * peticiones: la IP se comparte con otros bots.
+ * peticiones: la IP se comparte con otras herramientas.
  *
  * Se cambia con la variable de entorno VENUES (separados por comas).
  */
@@ -76,22 +76,21 @@ export const VENUES_POR_DEFECTO: readonly string[] = [
 ];
 
 /**
- * Los venues que OPERA el usuario.
+ * Seleccion inicial del screener de funding.
  *
  * No es lo mismo que recoger: el volumen, el explorador y la paridad quieren
  * todos los venues que se puedan leer gratis, porque ahi la gracia es la
- * amplitud. El screener de funding no: comparar tasas de un sitio donde no vas
- * a abrir una posicion es ruido. Asi que se recogen todos y el screener llega
- * preseleccionado con estos, que el usuario puede cambiar y se le recuerda.
+ * amplitud. El screener de funding no: con dieciseis columnas la tabla deja
+ * de leerse. Asi que se recogen todos y el screener llega preseleccionado con
+ * estos; quien mira cambia la seleccion en la pantalla y se le recuerda.
  */
-export const VENUES_DEL_USUARIO: readonly string[] = [
+export const VENUES_SCREENER_POR_DEFECTO: readonly string[] = [
   'hyperliquid',
   'variational',
   'aster',
   'perpl',
   'qfex',
   'phoenix',
-  // Pedidos expresamente para el screener el 25 de septiembre de 2026.
   'arcus',
   'risex',
   'entropy',

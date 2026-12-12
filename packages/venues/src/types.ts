@@ -2,7 +2,7 @@ import type { AccountSnapshot, AddressKind, MarketSnapshot, OrderBook, VenueMeta
 
 /**
  * Lo que cuesta mantener un adaptador vivo. Se declara, no se estima: la Pi
- * comparte IP publica con los otros bots, y el limite de conexiones y de rate
+ * comparte IP publica con otras herramientas, y el limite de conexiones y de rate
  * es por IP. Ver "Presupuesto de conexiones" en ARCHITECTURE.md.
  */
 export interface AdapterCost {

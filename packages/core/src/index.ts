@@ -7,7 +7,7 @@ export type {
 
 export { SECOND, MINUTE, HOUR, DAY, YEAR_HOURS, now, isFresh } from './util/time.ts';
 export { toHourly, toAprPct, fundingAprPct } from './util/funding.ts';
-export { walkBook, buyCost, sellCost } from './util/book.ts';
+export { walkBook, buyCost, sellCost, bookMid } from './util/book.ts';
 export { agruparPrecios, precioDeReferencia } from './util/precios.ts';
 export {
   clasificar, claseDeSimbolo, CLASES,

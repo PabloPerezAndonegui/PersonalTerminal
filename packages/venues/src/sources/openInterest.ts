@@ -8,7 +8,7 @@ import { normalizeSymbol } from '../symbols.ts';
  * en cada ciclo y no hace falta pedir nada mas. Esto cubre lo que falta, que
  * son las bolsas centralizadas, y son las dos que publican el interes abierto
  * de TODOS sus mercados en una sola peticion: pedirlo simbolo a simbolo serian
- * cientos de peticiones por ciclo desde una IP que se comparte con otros bots.
+ * cientos de peticiones por ciclo desde una IP que se comparte con otras herramientas.
  *
  * ## La convencion, que es lo que hace comparable un numero con otro
  *

@@ -48,7 +48,7 @@ export function sendProblem(res: ServerResponse, err: unknown): void {
   // Un error inesperado puede llevar dentro rutas, consultas o respuestas de un
   // venue. Se registra entero en el servidor y al cliente le llega lo minimo.
   console.error('error no controlado:', err);
-  sendJson(res, 500, { error: 'error interno' });
+  sendJson(res, 500, { error: 'internal error' });
 }
 
 // --- Validacion de entrada ---------------------------------------------------

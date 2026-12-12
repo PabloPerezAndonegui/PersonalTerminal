@@ -30,6 +30,12 @@ interface Pata {
 }
 
 /** Spread de una pata en bps, o null si solo da mark. */
+/**
+ * Muestras compartidas por debajo de las cuales no se dan estadisticas del par.
+ * Se guarda una cada seis minutos: 24 son algo mas de dos horas de historia.
+ */
+const MUESTRAS_MINIMAS = 24;
+
 const spreadBps = (p: Pata) => (p.bid === null || p.ask === null ? null : ((p.ask - p.bid) / ((p.ask + p.bid) / 2)) * 10_000);
 const bps = (v: number | null | undefined) => (v == null ? '—' : v.toFixed(1));
 
@@ -42,6 +48,8 @@ interface Fila {
   readonly gapPct: number;
   readonly feesPct: number | null;
   readonly spreadPct: number | null;
+  /** Spread de las patas que cotizan: lo que el neto ya lleva descontado. */
+  readonly knownSpreadPct: number;
   readonly netAtZeroPct: number | null;
   readonly netIncludesSpread: boolean;
   readonly carryPctPerDay: number;
@@ -118,7 +126,7 @@ function Simulador({ fila }: { fila: Fila }) {
 
   const n = Number(nocional);
   // Coste de ida y vuelta conocido: comisiones mas spread de las dos patas.
-  const coste = fila.feesPct === null ? null : fila.feesPct + (fila.spreadPct ?? 0);
+  const coste = fila.feesPct === null ? null : fila.feesPct + fila.knownSpreadPct;
 
   useEffect(() => {
     let vivo = true;
@@ -142,16 +150,21 @@ function Simulador({ fila }: { fila: Fila }) {
   }, [fila.symbol, fila.cheap.venue, fila.rich.venue, n]);
 
   const d = Number(dias);
-  const meta = objetivo === 'zero' ? 0 : hist?.medianPct ?? null;
+  // Con pocas muestras no hay estadistica que dar: una sola lectura saldria
+  // como "100% of time" y su mediana no es la del par, es la de ese instante.
+  const historiaCorta = hist !== null && hist.samples < MUESTRAS_MINIMAS;
+  const meta = objetivo === 'zero' ? 0 : historiaCorta ? null : hist?.medianPct ?? null;
   // La diferencia de partida es la ejecutable si hay libro de las dos patas;
   // si no, la del mid menos el spread conocido.
   const partida = libro?.executableGapPct ?? null;
   const bruto = Number.isFinite(n) && meta !== null ? (n * ((partida ?? fila.gapPct) - meta)) / 100 : null;
   const comisiones = Number.isFinite(n) && fila.feesPct !== null ? (n * fila.feesPct) / 100 : null;
   // Con libro, el spread de entrada ya esta en la partida y queda el de salida
-  // (la mitad); sin libro, el spread entero de las dos patas si se conoce.
-  const spreadUsd = !Number.isFinite(n) || fila.spreadPct === null ? null
-    : (n * fila.spreadPct * (partida !== null ? 0.5 : 1)) / 100;
+  // (la mitad); sin libro, el spread entero de las patas que cotizan. Si solo
+  // cotiza una se descuenta la suya: un coste conocido no se perdona.
+  const spreadPct = fila.spreadPct ?? (fila.knownSpreadPct > 0 ? fila.knownSpreadPct : null);
+  const spreadUsd = !Number.isFinite(n) || spreadPct === null ? null
+    : (n * spreadPct * (partida !== null ? 0.5 : 1)) / 100;
   const funding = Number.isFinite(n) && Number.isFinite(d) ? (n * fila.carryPctPerDay * d) / 100 : null;
   const neto = bruto === null || comisiones === null || funding === null ? null : bruto - comisiones - (spreadUsd ?? 0) + funding;
 
@@ -195,13 +208,16 @@ function Simulador({ fila }: { fila: Fila }) {
             {libro === null ? '…' : pct(libro.executableGapPct)}
           </div>
         </div>
-        <div className="stat"><div className="label">7d median</div><div className="stat-value">{hist === null ? '…' : pct(hist.medianPct)}</div></div>
-        <div className="stat"><div className="label">7d max</div><div className="stat-value">{hist === null ? '…' : pct(hist.maxPct)}</div></div>
+        <div className="stat"><div className="label">7d median</div><div className="stat-value">{hist === null ? '…' : pct(historiaCorta ? null : hist.medianPct)}</div></div>
+        <div className="stat"><div className="label">7d max</div><div className="stat-value">{hist === null ? '…' : pct(historiaCorta ? null : hist.maxPct)}</div></div>
         <div className="stat">
           <div className="label">Above costs, 7d</div>
-          <div className="stat-value">{hist === null ? '…' : hist.aboveCostPct === null ? '—' : `${hist.aboveCostPct.toFixed(0)}% of time`}</div>
+          <div className="stat-value">{hist === null ? '…' : historiaCorta || hist.aboveCostPct === null ? '—' : `${hist.aboveCostPct.toFixed(0)}% of time`}</div>
         </div>
       </div>
+      {hist !== null && hist.samples > 0 && historiaCorta && (
+        <p className="none">History too short for statistics: {hist.samples} of {MUESTRAS_MINIMAS} samples.</p>
+      )}
 
       <div className="stats">
         <div className="stat"><div className="label">Gross</div><div className="stat-value">{usd(bruto)}</div></div>
@@ -370,7 +386,7 @@ export function ParityScanner({ refreshKey }: { refreshKey: number }) {
                 </td>
                 <td className="num pack-sell pack-costes">{bps(f.rich.feeBps)} / {bps(spreadBps(f.rich))}</td>
                 <td className="num col-resultado col-gap"><strong>{pct(f.gapPct)}</strong></td>
-                <td className="num col-resultado" title={f.netIncludesSpread ? 'After fees and spread' : 'After fees; spread not included, a leg has no live quote'}>
+                <td className="num col-resultado" title={f.netIncludesSpread ? 'After fees and spread' : 'After fees and the spread of the quoted leg; the other leg has no live quote'}>
                   {f.netAtZeroPct === null ? <span className="none">—</span>
                     : <span className={f.netAtZeroPct >= 0 ? 'pos' : 'neg'}>{pct(f.netAtZeroPct)}{!f.netIncludesSpread && ' *'}</span>}
                 </td>

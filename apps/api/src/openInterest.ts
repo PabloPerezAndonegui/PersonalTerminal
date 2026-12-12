@@ -41,7 +41,7 @@ const DESAJUSTE_TICKER = 1.5;
  * CEX son una peticion por bolsa, cada una con todos sus mercados dentro.
  * Solo se integran bolsas que publican el interes abierto de TODOS sus
  * mercados de golpe: pedirlo simbolo a simbolo serian cientos de peticiones
- * por vuelta desde una IP que se comparte con otros bots.
+ * por vuelta desde una IP que se comparte con otras herramientas.
  *
  * **Lo que NO se hace.** No se mezcla con el historico diario de DefiLlama.
  * Comprobado el 24 de septiembre de 2026: para Hyperliquid, DefiLlama publica

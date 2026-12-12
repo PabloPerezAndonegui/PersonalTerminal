@@ -1206,9 +1206,10 @@ main {
 }
 .tarjeta-quitar:hover { color: var(--bad); }
 
-/* --- Panel de datos de la portada. Arriba a la derecha, pedido asi: espejo
-   del boton Home de las areas, fuera del flujo para que la marca siga
-   centrada respecto a la pagina. --- */
+/* --- Panel de datos de la portada. Arriba a la derecha: espejo del boton
+   Home de las areas, fuera del flujo para que la marca siga centrada respecto
+   a la pagina. Llega plegado: el titulo es el boton y el detalle solo existe
+   desplegado. --- */
 .panel-datos {
   position: absolute;
   right: 0;
@@ -1216,8 +1217,6 @@ main {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: var(--s1);
-  padding: var(--s2) var(--s4);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -1225,12 +1224,33 @@ main {
   font-size: var(--fs-label);
   z-index: 2;
 }
-.panel-datos:hover { border-color: var(--accent); text-decoration: none; }
-.panel-datos-titulo { font-size: 16px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+.panel-datos:hover { border-color: var(--accent); }
+.panel-datos-titulo {
+  font: inherit;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: var(--s2) var(--s4);
+  cursor: pointer;
+}
+.panel-datos-detalle {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--s1);
+  padding: 0 var(--s4) var(--s2);
+  color: var(--text);
+}
+.panel-datos-detalle:hover { text-decoration: none; }
 .panel-datos-fallo { white-space: nowrap; }
 
 @media (max-width: 760px) {
   .panel-datos { position: static; align-items: center; margin-top: var(--s3); }
+  .panel-datos-detalle { align-items: center; }
   .topbar-row { flex-direction: column; }
 }
 

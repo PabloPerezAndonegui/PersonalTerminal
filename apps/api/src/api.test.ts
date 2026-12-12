@@ -8,6 +8,12 @@ import { openDatabase } from '@defi/storage';
 import { createApi, type ApiDeps } from './server.ts';
 import { numberParam, enumParam, stringParam, listParam, HttpProblem } from './http.ts';
 import { WidgetHealth, WIDGET_REPORT_TTL_MS } from './widgetHealth.ts';
+import { request } from 'node:http';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { hostPermitido, origenPermitido } from './guard.ts';
+import { resolverEstatico } from './staticWeb.ts';
 
 // --- Validacion de entrada ---------------------------------------------------
 
@@ -443,17 +449,15 @@ test('/api/points no copia datos que caducan: solo enlaces y estado de la API', 
   await s.cerrar();
 });
 
-test('la fuente manual de puntos se degrada sola al caducar', async (t) => {
+test('Points esta retirada: ni pestana en el menu ni fuentes en Data Sources', async (t) => {
   const s = await servidor();
   t.after(() => s.cerrar());
-  const body = await (await s.get('/api/sources')).json() as {
-    sources: { id: string; light: string | null; health: { symbolCount: number } | null }[];
-  };
-  const manual = body.sources.find((x) => x.id === 'points-manual');
-  // Recien verificada esta en verde; el mecanismo que la pone amarilla es el
-  // paso del tiempo, no una peticion, porque aqui no hay ninguna que hacer.
-  assert.equal(manual?.light, pointsFreshness().stale.length > 0 ? 'yellow' : 'green');
-  assert.ok((manual?.health?.symbolCount ?? 0) > 0);
+  const menu = await (await s.get('/api/sections')).json() as { sections: { id: string }[] };
+  assert.equal(menu.sections.some((x) => x.id === 'points'), false);
+  // Una fuente que solo alimentaba esa pestana no debe quedarse en amarillo
+  // avisando de un dato que ya no se ensena.
+  const body = await (await s.get('/api/sources')).json() as { sources: { id: string }[] };
+  assert.equal(body.sources.some((x) => x.id === 'points-manual' || x.id === 'perpl-campaigns'), false);
 });
 
 test('/api/positions distingue "no opera aqui" de "no podemos mirar"', async () => {
@@ -738,4 +742,155 @@ test('/api/bridges une liquidez de DefiLlama con rutas de LI.FI y deBridge', asy
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
   }
+});
+
+// --- Quien puede hablar con la API -------------------------------------------
+
+/** Peticion cruda: `fetch` no deja elegir la cabecera Host. */
+function conHost(port: number, host: string, ruta = '/api/health'): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const req = request({ host: '127.0.0.1', port, path: ruta, method: 'GET', headers: { host } }, (res) => {
+      res.resume();
+      resolve(res.statusCode ?? 0);
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+test('hostPermitido: localhost y cualquier IP valen; un nombre ajeno, solo si esta en la lista', () => {
+  assert.equal(hostPermitido('localhost:8080', []), true);
+  assert.equal(hostPermitido('127.0.0.1:8080', []), true);
+  assert.equal(hostPermitido('[::1]:8080', []), true);
+  assert.equal(hostPermitido('100.64.1.2:8080', []), true);
+  assert.equal(hostPermitido('evil.example:8080', []), false);
+  assert.equal(hostPermitido('127.0.0.1.evil.example', []), false);
+  assert.equal(hostPermitido('mi-pi.tailnet.example:8080', ['mi-pi.tailnet.example']), true);
+  assert.equal(hostPermitido(undefined, []), false);
+  assert.equal(hostPermitido('', []), false);
+});
+
+test('origenPermitido: sin Origin, la web local o el mismo origen; nada mas', () => {
+  assert.equal(origenPermitido(undefined, '127.0.0.1:8080'), true);
+  assert.equal(origenPermitido('http://localhost:5173', '127.0.0.1:8080'), true);
+  assert.equal(origenPermitido('http://100.64.1.2:8080', '100.64.1.2:8080'), true);
+  assert.equal(origenPermitido('https://evil.example', '127.0.0.1:8080'), false);
+  assert.equal(origenPermitido('http://localhost.evil.example', '127.0.0.1:8080'), false);
+  assert.equal(origenPermitido('null', '127.0.0.1:8080'), false);
+});
+
+test('un Host ajeno se rechaza: es lo que usa el DNS rebinding', async () => {
+  const d = deps();
+  const server = createApi({ ...d, allowedHosts: ['mi-pi.tailnet.example'] });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address() as AddressInfo;
+  assert.equal(await conHost(port, 'evil.example'), 403);
+  assert.equal(await conHost(port, `localhost:${port}`), 200);
+  assert.equal(await conHost(port, `127.0.0.1:${port}`), 200);
+  assert.equal(await conHost(port, `mi-pi.tailnet.example:${port}`), 200);
+  await new Promise<void>((r) => server.close(() => r()));
+});
+
+test('una escritura lanzada desde otra web no se ejecuta', async () => {
+  const d = deps();
+  const server = createApi(d);
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address() as AddressInfo;
+  const base = `http://127.0.0.1:${port}`;
+  const cuerpo = JSON.stringify({ address: '0x1111111111111111111111111111111111111111', alias: 'x' });
+  const cuantos = async () => ((await (await fetch(`${base}/api/traders`)).json()) as { traders: unknown[] }).traders.length;
+  const antes = await cuantos();
+
+  // Lo que mandaria una pagina ajena: peticion "simple", sin preflight.
+  const ajena = await fetch(`${base}/api/traders`, {
+    method: 'POST', headers: { origin: 'https://evil.example', 'content-type': 'text/plain' }, body: cuerpo,
+  });
+  assert.equal(ajena.status, 403);
+  // Aunque declare JSON, el origen manda.
+  const ajenaJson = await fetch(`${base}/api/traders`, {
+    method: 'POST', headers: { origin: 'https://evil.example', 'content-type': 'application/json' }, body: cuerpo,
+  });
+  assert.equal(ajenaJson.status, 403);
+  // Sin Origin pero con un cuerpo que no es JSON declarado: tampoco.
+  const texto = await fetch(`${base}/api/traders`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: cuerpo });
+  assert.equal(texto.status, 415);
+  // Un borrado desde fuera, igual.
+  const borrado = await fetch(`${base}/api/traders/x`, { method: 'DELETE', headers: { origin: 'https://evil.example' } });
+  assert.equal(borrado.status, 403);
+  assert.equal(await cuantos(), antes, 'ninguna de las tres llego a escribir');
+
+  // La web local si puede.
+  const local = await fetch(`${base}/api/traders`, {
+    method: 'POST', headers: { origin: 'http://localhost:5173', 'content-type': 'application/json' }, body: cuerpo,
+  });
+  assert.notEqual(local.status, 403);
+  assert.notEqual(local.status, 415);
+  await new Promise<void>((r) => server.close(() => r()));
+});
+
+// --- La web servida por la API -----------------------------------------------
+
+test('resolverEstatico no deja salir de la carpeta', () => {
+  const raiz = join(tmpdir(), 'web-raiz');
+  assert.equal(resolverEstatico(raiz, '/assets/app.js'), join(raiz, 'assets', 'app.js'));
+  assert.equal(resolverEstatico(raiz, '/'), raiz);
+  assert.equal(resolverEstatico(raiz, '/../secreto'), null);
+  assert.equal(resolverEstatico(raiz, '/..%2f..%2fsecreto'), null);
+  assert.equal(resolverEstatico(raiz, '/assets/..%2f..%2fsecreto'), null);
+  assert.equal(resolverEstatico(raiz, '/index.html::$DATA'), null);
+  assert.equal(resolverEstatico(raiz, '/a%00b'), null);
+  assert.equal(resolverEstatico(raiz, '/%E0%A4%A'), null);
+});
+
+test('la API sirve la web compilada, con respaldo a index.html solo para rutas de la app', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'web-dist-'));
+  mkdirSync(join(dir, 'assets'));
+  writeFileSync(join(dir, 'index.html'), '<!doctype html><title>t</title>');
+  writeFileSync(join(dir, 'assets', 'app-abc123.js'), 'console.log(1)');
+  // Un fichero FUERA de la carpeta servida, al que no se debe llegar.
+  writeFileSync(join(dir, '..', 'fuera-de-la-web.txt'), 'secreto');
+
+  const server = createApi({ ...deps(), webDir: dir });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address() as AddressInfo;
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    const raiz = await fetch(`${base}/`);
+    assert.equal(raiz.status, 200);
+    assert.match(raiz.headers.get('content-type') ?? '', /text\/html/);
+    assert.equal(raiz.headers.get('cache-control'), 'no-cache');
+
+    // Recargar una ruta de la app devuelve la pagina.
+    const ruta = await fetch(`${base}/defi/parity`);
+    assert.equal(ruta.status, 200);
+    assert.match(await ruta.text(), /doctype html/);
+
+    const js = await fetch(`${base}/assets/app-abc123.js`);
+    assert.equal(js.status, 200);
+    assert.match(js.headers.get('content-type') ?? '', /javascript/);
+    assert.match(js.headers.get('cache-control') ?? '', /immutable/);
+    assert.equal(await js.text(), 'console.log(1)');
+
+    // Un fichero que no existe es un 404, no la pagina disfrazada de script.
+    assert.equal((await fetch(`${base}/assets/no-existe.js`)).status, 404);
+    // La API sigue respondiendo JSON, y lo que no existe en ella no cae a la web.
+    assert.equal((await fetch(`${base}/api/health`)).status, 200);
+    const noApi = await fetch(`${base}/api/no-existe`);
+    assert.equal(noApi.status, 404);
+    assert.match(noApi.headers.get('content-type') ?? '', /json/);
+    // Salir de la carpeta no devuelve el fichero de fuera.
+    const fuera = await fetch(`${base}/..%2ffuera-de-la-web.txt`);
+    assert.notEqual(await fuera.text(), 'secreto');
+  } finally {
+    await new Promise<void>((r) => server.close(() => r()));
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(join(dir, '..', 'fuera-de-la-web.txt'), { force: true });
+  }
+});
+
+test('sin web compilada, la raiz es un 404 y la API funciona igual', async () => {
+  const s = await servidor();
+  assert.equal((await s.get('/')).status, 404);
+  assert.equal((await s.get('/api/health')).status, 200);
+  await s.cerrar();
 });

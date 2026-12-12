@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { toHourly, toAprPct, fundingAprPct } from './util/funding.ts';
-import { walkBook } from './util/book.ts';
+import { walkBook, buyCost, sellCost, bookMid } from './util/book.ts';
 import { isFresh, HOUR } from './util/time.ts';
 import { addressKind } from './types/portfolio.ts';
 import type { FundingRate, BookLevel } from './index.ts';
@@ -102,4 +102,44 @@ test('addressKind reconoce las cuentas de dydx v4, que no son EVM', () => {
   // consultamos, y decir que si seria prometer algo que no hacemos.
   assert.equal(addressKind('cosmos1zs8daxg80sv5865mldnhc9wehdm0jhcxpvfrp7'), 'unknown');
   assert.equal(addressKind('dydx1corta'), 'unknown');
+});
+
+test('bookMid: media del mejor bid y el mejor ask, o null si no hay libro que medir', () => {
+  assert.equal(bookMid({ bids: [level(99, 1)], asks: [level(101, 1)] }), 100);
+  assert.equal(bookMid({ bids: [], asks: [level(101, 1)] }), null);
+  assert.equal(bookMid({ bids: [level(99, 1)], asks: [] }), null);
+  // Cruzado: el mejor bid por encima del mejor ask no es un libro operable.
+  assert.equal(bookMid({ bids: [level(102, 1)], asks: [level(101, 1)] }), null);
+});
+
+test('el coste contra el mid del libro nunca baja al subir el tamano', () => {
+  const book = {
+    bids: [level(99.9, 50), level(99.5, 200), level(99, 1000)],
+    asks: [level(100.1, 50), level(100.5, 200), level(101, 1000)],
+  };
+  const mid = bookMid(book);
+  assert.ok(mid !== null);
+  let antesCompra = 0;
+  let antesVenta = 0;
+  for (const nocional of [1_000, 5_000, 20_000, 80_000]) {
+    const compra = buyCost(book, mid, nocional);
+    const venta = sellCost(book, mid, nocional);
+    assert.equal(compra.insufficientDepth, false);
+    assert.ok(compra.slippageBps >= antesCompra, `comprar ${nocional} sale mas barato que un tamano menor`);
+    assert.ok(venta.slippageBps >= antesVenta, `vender ${nocional} sale mas barato que un tamano menor`);
+    antesCompra = compra.slippageBps;
+    antesVenta = venta.slippageBps;
+  }
+});
+
+test('medir un libro contra un mid ajeno falsea el coste: por eso se usa bookMid', () => {
+  const book = { bids: [level(99.9, 1000)], asks: [level(100.1, 10), level(100.5, 1000)] };
+  // Un mid de snapshot que se quedo por encima de los primeros asks hace que
+  // el tamano grande parezca mas barato que el pequeno.
+  const pequeno = buyCost(book, 100.5, 1_000);
+  const grande = buyCost(book, 100.5, 50_000);
+  assert.ok(grande.slippageBps < pequeno.slippageBps);
+  const mid = bookMid(book);
+  assert.ok(mid !== null);
+  assert.ok(buyCost(book, mid, 50_000).slippageBps > buyCost(book, mid, 1_000).slippageBps);
 });

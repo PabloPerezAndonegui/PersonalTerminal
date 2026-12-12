@@ -655,7 +655,7 @@ export function OpenInterest({ refreshKey }: { refreshKey: number }) {
       <Bloque
         title={symbol === '' ? 'Total open interest' : `${symbol} open interest`}
         subtitle={total === undefined ? undefined
-          : `perpetuals on ${total.ladoVenues ?? 0} exchanges`}
+          : total.ladoVenues == null ? 'perpetuals' : `perpetuals on ${total.ladoVenues} exchanges`}
       >
         {/* Cuatro cifras, las que sirven para operar. El detalle de convenciones
             de patas sigue en la tabla por exchange y al pasar el raton. */}

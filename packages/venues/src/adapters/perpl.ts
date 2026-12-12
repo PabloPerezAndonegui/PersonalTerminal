@@ -33,6 +33,12 @@ export const PERPL_META: VenueMeta = {
   //
   // Los tramos por volumen van en `maker_fees` y `taker_fees` y dependen de la
   // cuenta, asi que no se aplican aqui.
+  //
+  // El 10 de diciembre de 2026 su API publica 0 en todos los campos de
+  // comision (`maker_fee`, `taker_fee` y los ocho tramos), mientras su
+  // documentacion (docs.perpl.xyz/exchange/fees) mantiene 0,45 y 3,45 bps en
+  // el tramo de partida. Se queda la de la documentacion: si de verdad no
+  // cobra, el neto peca de prudente; al reves, pareceria gratis sin serlo.
   fees: { makerBps: 0.45, takerBps: 3.45, freeClose: false },
   capabilities: { predictedFunding: false, orderBook: false, trading: true, publicPositions: false },
 };

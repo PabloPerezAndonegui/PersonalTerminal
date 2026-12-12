@@ -24,10 +24,13 @@ export const ASTER_META: VenueMeta = {
   // venues, que habria cuadrado con 1 h. Era divergencia de mercado, no un
   // intervalo mal declarado, y se nota en que las sondas iban dispersas.
   fundingIntervalHours: 8,
-  // DESCONOCIDAS: no publica su tabla de comisiones por API y no se han
-  // contrastado. Van a null y no a un numero a ojo: con null el APR neto sale
-  // "—", mientras que una fee inventada convierte una oportunidad mala en una
-  // que parece buena. Cuando se comprueben, apuntar aqui de donde salen.
+  // SIN DECLARAR: no publica su tabla de comisiones por API, y sus propias
+  // paginas dan cifras distintas segun el producto (perps en USDT, en USD1 y
+  // perps de acciones a coste cero). Una sola cifra por venue seria falsa
+  // para parte de sus mercados. Van a null y no a un numero a ojo: con null el
+  // APR neto sale "—", mientras que una fee inventada convierte una
+  // oportunidad mala en una que parece buena. Revisado el 10 de diciembre de
+  // 2026; quien opere ahi puede poner la suya en la pantalla.
   fees: { makerBps: null, takerBps: null, freeClose: false },
   capabilities: { predictedFunding: false, orderBook: true, trading: true, publicPositions: false },
 };
@@ -248,7 +251,7 @@ export class AsterAdapter implements VenueAdapter {
         book: null,
         // El interes abierto va en /openInterest, una peticion POR SIMBOLO. Con
         // 570 mercados serian 570 peticiones por ciclo desde una IP que se
-        // comparte con otros bots: no se pide, y queda declarado desconocido.
+        // comparte con otras herramientas: no se pide, y queda declarado desconocido.
         openInterestUsd: null,
         volume24hUsd: volumen.get(fila.nativeName) ?? null,
         at,

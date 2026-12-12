@@ -18,10 +18,12 @@ export const EXTENDED_META: VenueMeta = {
   // `hourlyFundingRateCap` en su configuracion, que es el tope POR HORA, asi
   // que la tasa que hay al lado esta denominada en la misma ventana.
   fundingIntervalHours: 1,
-  // DESCONOCIDAS: no vienen en /info/markets y no se han contrastado contra
-  // ninguna fuente del propio venue. Van a null, que es lo que hace que el APR
-  // neto salga "—" en vez de salir bonito y equivocado.
-  fees: { makerBps: null, takerBps: null, freeClose: false },
+  // Maker 0 en todos los mercados y taker del tramo de partida en perps de
+  // cripto, 3,5 bps (docs.extended.exchange/trading/trading-fees-and-rebates,
+  // leido el 10 de diciembre de 2026). No vienen en /info/markets. El taker
+  // baja con el volumen de 30 dias (hasta 2,1 bps) y en perps de RWA parte de
+  // 1,5 bps: para esos mercados esta cifra peca de cara, nunca de barata.
+  fees: { makerBps: 0, takerBps: 3.5, freeClose: false },
   capabilities: { predictedFunding: false, orderBook: false, trading: true, publicPositions: false },
 };
 

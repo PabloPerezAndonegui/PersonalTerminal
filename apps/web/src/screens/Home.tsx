@@ -9,21 +9,24 @@ import { getJson, fmt, type Area, type Section, type SourcesResponse } from '../
  * parciales contadas aparte. Se quito la frase descriptiva de cada area y se
  * quito la rejilla de fuentes que hubo debajo un rato: en una portada que solo
  * sirve para elegir entre dos sitios, todo lo demas es ruido. El estado de las
- * fuentes va en un panel pequeno arriba a la derecha (`PanelDatos`).
+ * fuentes va plegado en un boton arriba a la derecha (`PanelDatos`).
  */
 
 /**
  * Panel de datos de la portada, arriba a la derecha.
  *
- * Cuantas fuentes estan bien y cuales fallan, con su motivo y cuando
- * respondieron por ultima vez. Es lo primero que hay que saber antes de fiarse
- * de cualquier pantalla. El detalle completo esta en Data, a un clic.
+ * Llega plegado: solo el nombre. Al pulsarlo se despliega cuantas fuentes
+ * estan bien y cuales fallan, con su motivo y cuando respondieron por ultima
+ * vez, y ese resumen enlaza al detalle completo en Data. Plegado no se pide
+ * nada a la API.
  */
 export function PanelDatos({ area }: { area: Area | undefined }) {
+  const [abierto, setAbierto] = useState(false);
   const [data, setData] = useState<SourcesResponse | null>(null);
   const [error, setError] = useState(false);
 
   useEffect(() => {
+    if (!abierto) return;
     let vivo = true;
     const leer = () => getJson<SourcesResponse>('/api/sources')
       .then((d) => { if (vivo) { setData(d); setError(false); } })
@@ -31,7 +34,7 @@ export function PanelDatos({ area }: { area: Area | undefined }) {
     void leer();
     const t = setInterval(() => void leer(), 60_000);
     return () => { vivo = false; clearInterval(t); };
-  }, []);
+  }, [abierto]);
 
   if (area === undefined) return null;
   const fuentes = data?.sources ?? [];
@@ -43,28 +46,39 @@ export function PanelDatos({ area }: { area: Area | undefined }) {
   const destino = href(area.id, area.defaultSection);
 
   return (
-    <a className="panel-datos" href={destino} onClick={(e) => { e.preventDefault(); navegar(destino); }}>
-      <span className="panel-datos-titulo">{area.label}</span>
-      {error ? (
-        <span className="light light-red">API not answering</span>
-      ) : data === null ? (
-        <span className="none">Loading…</span>
-      ) : (
-        <>
-          <span className={mal.some((f) => f.light === 'red') ? 'light light-red' : mal.length > 0 ? 'light light-yellow' : 'light light-green'}>
-            {bien} of {fuentes.length} sources OK
-          </span>
-          {mal.slice(0, 4).map((f) => (
-            <span key={f.id} className="panel-datos-fallo" title={f.health?.reason ?? undefined}>
-              <span className={f.light === 'red' ? 'light-red' : 'light-yellow'}>{f.label}</span>
-              <span className="none"> · last ok {fmt.ago(f.health?.lastOkAt ?? null)}</span>
-            </span>
-          ))}
-          {mal.length > 4 && <span className="none">+{mal.length - 4} more</span>}
-          {sinReporte > 0 && <span className="none">{sinReporte} not reporting</span>}
-        </>
+    <div className="panel-datos">
+      <button
+        type="button"
+        className="panel-datos-titulo"
+        aria-expanded={abierto}
+        onClick={() => setAbierto((v) => !v)}
+      >
+        {area.label}
+      </button>
+      {abierto && (
+        <a className="panel-datos-detalle" href={destino} onClick={(e) => { e.preventDefault(); navegar(destino); }}>
+          {error ? (
+            <span className="light light-red">API not answering</span>
+          ) : data === null ? (
+            <span className="none">Loading…</span>
+          ) : (
+            <>
+              <span className={mal.some((f) => f.light === 'red') ? 'light light-red' : mal.length > 0 ? 'light light-yellow' : 'light light-green'}>
+                {bien} of {fuentes.length} sources OK
+              </span>
+              {mal.slice(0, 4).map((f) => (
+                <span key={f.id} className="panel-datos-fallo" title={f.health?.reason ?? undefined}>
+                  <span className={f.light === 'red' ? 'light-red' : 'light-yellow'}>{f.label}</span>
+                  <span className="none"> · last ok {fmt.ago(f.health?.lastOkAt ?? null)}</span>
+                </span>
+              ))}
+              {mal.length > 4 && <span className="none">+{mal.length - 4} more</span>}
+              {sinReporte > 0 && <span className="none">{sinReporte} not reporting</span>}
+            </>
+          )}
+        </a>
       )}
-    </a>
+    </div>
   );
 }
 
@@ -108,10 +122,8 @@ export function Home({ areas, sections }: { areas: readonly Area[]; sections: re
  * vive aqui y no repartido por un ternario en `App.tsx`.
  */
 export const PARCIALES: Readonly<Record<string, string>> = {
-  // El grafico del Terminal se cerro el 19 de octubre de 2026: velas de
-  // Hyperliquid, indicadores y lista de mercados. Lo que le falta ahora es el
-  // libro de ordenes, no el grafico.
-  terminal: 'Chart, markets and order book connected; trades tape pending',
+  // El Terminal no esta aqui: grafico, mercados, libro y cinta de trades
+  // estan conectados.
   traders: 'Tracker connected; execution history pending',
   'open-interest': 'DEX and five CEX connected; Binance pending',
 };

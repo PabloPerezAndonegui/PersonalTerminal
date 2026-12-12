@@ -16,9 +16,13 @@ export const ORDERLY_META: VenueMeta = {
   // Solo el respaldo: el intervalo REAL de cada mercado se lee de
   // `funding_period`. No son todos iguales, ver la clase.
   fundingIntervalHours: 8,
-  // DESCONOCIDAS: sus endpoints publicos no traen la tarifa de negociacion.
-  // `std_liquidation_fee` y `liquidator_fee` son de liquidacion, que es otra
-  // cosa, y confundirlas seria meter un 60 bps donde van unos pocos.
+  // SIN DECLARAR, y no por falta de dato: en Orderly la comision la fija cada
+  // frontal (el "builder") por encima de un suelo de 3 bps de taker
+  // (orderly.network/docs, "Trading fees", leido el 10 de diciembre de 2026).
+  // No hay una cifra unica del venue; quien opere ahi puede poner la suya en
+  // la pantalla. `std_liquidation_fee` y `liquidator_fee` son de liquidacion,
+  // que es otra cosa, y confundirlas seria meter un 60 bps donde van unos
+  // pocos.
   fees: { makerBps: null, takerBps: null, freeClose: false },
   capabilities: { predictedFunding: false, orderBook: false, trading: true, publicPositions: false },
 };

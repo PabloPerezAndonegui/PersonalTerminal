@@ -9,7 +9,12 @@ const BASE = 'https://perp-api.phoenix.trade';
 export const PHOENIX_META: VenueMeta = {
   id: 'phoenix', label: 'Phoenix', kind: 'perp-dex', chain: 'Solana', collateral: 'USDC',
   fundingIntervalHours: 1,
-  fees: { makerBps: null, takerBps: null, freeClose: false },
+  // Maker 0,5 y taker 3,5 bps sobre el nocional casado
+  // (docs.phoenix.trade/phoenix/matching-engine/fees, leido el 10 de diciembre
+  // de 2026). Los mercados de FX cobran una decima parte, asi que en ellos
+  // esta cifra peca de cara. Un codigo de referido la baja y una orden por
+  // Flight suma la comision del constructor: ninguna de las dos se aplica aqui.
+  fees: { makerBps: 0.5, takerBps: 3.5, freeClose: false },
   capabilities: { predictedFunding: false, orderBook: true, trading: false, publicPositions: false },
 };
 

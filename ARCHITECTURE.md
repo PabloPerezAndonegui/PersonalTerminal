@@ -2,55 +2,54 @@
 
 ## Principios
 
-1. **Las claves privadas viven en un proceso aparte.** Ningun modulo de datos,
-   API o UI las ve nunca. Ver "Topologia de procesos".
+1. **Solo lectura.** La aplicacion lee APIs publicas y direcciones publicas. No
+   conecta wallets, no firma y no opera: ningun proceso tiene ni necesita una
+   clave privada.
 2. **Un dato tiene un solo dueno.** Cada venue se normaliza una vez, en su
    adaptador. Nadie mas parsea respuestas crudas de un exchange.
 3. **Nada se inventa.** Si un dato no se conoce (una fee, un funding), se
    propaga como `null` y la UI muestra "—". Nunca se asume 0.
 4. **Los modulos se revisan solos.** Cada `packages/*` tiene una frontera
    explicita y no importa de sus hermanos salvo por su `index.ts` publico.
-5. **Nada irreversible por defecto.** Toda ejecucion nace en `dryRun` y hay que
-   desactivarlo a mano.
+5. **Educada con las APIs.** Las cadencias se calculan contra el limite de cada
+   venue, porque la IP puede compartirse con otras herramientas.
 
 ## Topologia de procesos
 
-El corte importante es de seguridad, no de rendimiento:
+Un solo proceso y un solo puerto:
 
 ```
-  ┌─────────────┐   publico    ┌──────────────┐
-  │  collector  │─────────────>│              │
-  │ (sin claves)│  REST/WS de  │   storage    │
-  └─────────────┘  los venues  │  (SQLite)    │
-                               └──────┬───────┘
-  ┌─────────────┐                     │
-  │     api     │<────────────────────┘
-  │ (sin claves)│──── WS/SSE ───> apps/web (Vite, estatico)
-  └─────────────┘
-                                ╔══════════════════════════╗
-  ┌─────────────┐               ║  FRONTERA DE SEGURIDAD   ║
-  │     bot     │──── orden ───>║  apps/signer             ║
-  │ (sin claves)│               ║  unico proceso con       ║
-  └─────────────┘               ║  claves. Escucha solo    ║
-                                ║  en 127.0.0.1.           ║
-                                ╚══════════════════════════╝
+   APIs publicas de los venues
+              |
+        ┌─────┴─────┐        ┌──────────────┐
+        │ collector │───────>│   storage    │
+        └─────┬─────┘        │   (SQLite)   │
+              |              └──────┬───────┘
+        ┌─────┴─────────────────────┴─────┐
+        │               api               │
+        │  /api/*  JSON y SSE             │
+        │  /*      la web ya compilada    │
+        └────────────────┬────────────────┘
+                         |
+                     navegador
 ```
 
-`collector` y `api` corren en el mismo proceso en local (menos piezas que
-mantener); el limite esta en el codigo, asi que separarlos en AWS es cambiar
-como se arranca, no reescribir.
+`collector` y `api` corren en el mismo proceso (menos piezas que mantener); el
+limite esta en el codigo, asi que separarlos el dia que haga falta es cambiar
+como se arranca, no reescribir. Con `npm start` ese mismo proceso sirve la web
+compilada (`apps/api/src/staticWeb.ts`), asi que web y API comparten origen.
+En desarrollo la web la sirve Vite en su puerto y llama a la API por CORS.
 
-`signer` es un proceso separado **desde el dia uno**. El bot le manda "abre
-corto de 500 USD de BTC en Hyperliquid" y el signer decide si lo firma. El bot
-nunca ve una clave. Si el bot se compromete, el atacante puede operar dentro de
-los limites del signer, no vaciar la cuenta.
+No hay login. Quien puede hablar con la API se decide en
+`apps/api/src/guard.ts`: se rechaza una cabecera `Host` que no sea localhost,
+una IP o un nombre de `API_ALLOWED_HOSTS` (DNS rebinding), y toda escritura
+cuyo `Origin` no sea la propia web (una pagina ajena abierta en otra pestana).
 
 ## Mapa de modulos
 
 | Paquete | Responsabilidad | No hace |
 |---|---|---|
 | `packages/core` | Tipos del dominio, unidades, utilidades puras | I/O, red, estado |
-| `packages/config` | Carga y valida configuracion y entorno | Guardar secretos |
 | `packages/venues` | Un adaptador por venue -> datos normalizados | Decidir nada |
 | `packages/collector` | Bucle de recogida, resiliencia, frescura y salud | Hablar con APIs |
 | `packages/collector` · PollingSource | Fuentes que no son venues, con la misma salud | — |
@@ -58,42 +57,28 @@ los limites del signer, no vaciar la cuenta.
 | `packages/validation` | Plausibilidad de los datos en la ingesta | Corregir datos |
 | `packages/storage` | Persistencia y series temporales | Logica de negocio |
 | `packages/scanner` | Comparar venues, calcular spreads netos | Ejecutar |
-| `apps/api` | HTTP + WS hacia la UI, API publica con keys | Firmar |
+| `apps/api` | HTTP y SSE hacia la UI; sirve la web compilada | Firmar, operar |
 | `apps/web` | Vite + React, estatico. **Toda la UI en ingles** | Llamar a venues |
-| `apps/signer` | Custodia de claves y firma | Estrategia |
-| `apps/bot` | Estrategia delta-neutral, riesgo, kill switch | Custodiar claves |
 
-## Tres areas, una sola aplicacion
+## Dos areas, una sola aplicacion
 
 Una terminal personal con dos areas. La portada es la eleccion entre ellas y
 dentro de cualquiera hay un boton de Inicio.
 
-| Area | Que es | Estado |
+| Area | Que es | Pestanas |
 |---|---|---|
-| **DeFi** | La terminal que ya existia: volumen, pools, bridges, explorer, parity, puntos, farming, ingresos y los registros propios | 12 secciones, todas construidas |
-| **Trading** | Graficos, traders seguidos y comparacion de funding entre venues | 5 pestanas: Funding Screener y Compare operativos; Hyperliquid Tracker y Terminal parciales; Open Interest operativo con cobertura parcial CEX/DEX |
+| **DeFi** | Volumen, pools, bridges, explorador, paridad y calendario | DEX Volume, Pools & Yields, Bridges, Explorer, Parity, Economic Calendar |
+| **Trading** | Graficos, wallets seguidas y comparacion de funding e interes abierto | Terminal, Hyperliquid Tracker, Funding Arb, Open Interest, Compare |
 
-Hubo una tercera area, **Trenches**, para memecoins. Se retira el 5 de octubre
-de 2026 sin llegar a construirse: primero se mejora lo que ya funciona y
-despues, si acaso, se abre un area nueva.
+**Data Sources** no es un area de trabajo sino el control de las demas: la
+portada lo tiene plegado en un boton que despliega el resumen, y la barra de
+estado de cualquier pantalla enlaza a el.
+
+La lista de areas y pestanas vive en `packages/sources/src/types.ts` y la sirve
+`/api/sections`: la web no tiene una segunda lista.
 
 **Solo consulta.** La aplicacion lee direcciones publicas y APIs publicas. No
-conecta wallets, no firma y no opera. El signer, el motor de ejecucion y la
-automatizacion quedan FUERA del alcance: las secciones 20 a 23 de la tabla de
-abajo se mantienen documentadas pero no se van a construir mientras el objetivo
-sea este.
-
-### Que se movio y que no
-
-El **Funding Screener** (id interno `funding-scanner`) pasa de DeFi a Trading.
-Es la MISMA pantalla y los mismos servicios: solo cambia de menu. No hay un
-segundo scanner.
-
-El **Funding Tracker** se queda en DeFi. Es otra cosa: el registro manual de
-arbitrajes propios, no la comparacion de tasas.
-
-El estado de las fuentes se llega desde cualquier area: la barra de estado, que
-sale en las tres, enlaza a Data Sources.
+conecta wallets, no firma y no opera.
 
 ### Rutas
 
@@ -125,8 +110,8 @@ Fuente candidata para el funding, pendiente de decidir. Estado real:
   no hay que volver a dividir por el intervalo: seria el error de normalizar dos
   veces.
 
-Mientras tanto se conservan los adaptadores directos, que con los diez venues
-cubren unos 2.150 mercados sin clave ni coste. Cambiar a Loris solo tiene
+Mientras tanto se conservan los adaptadores directos, que cubren dieciseis
+venues y miles de mercados sin clave ni coste. Cambiar a Loris solo tiene
 sentido con un plan de pago; con el gratuito la app pasaria de todos esos
 cruces a dos, BTC y ETH.
 
@@ -140,7 +125,7 @@ dice de que depende la pestana, que es lo que luego cruza la seccion 8.
 | # | Seccion | Estado |
 |---|---|---|
 | 0 | Base del repo y tipos del dominio | **hecha** |
-| 1 | Registro de venues y adaptadores | **hecha** (10 venues, ~2.150 mercados) |
+| 1 | Registro de venues y adaptadores | **hecha** (16 venues) |
 | 2 | Collector: ciclo, resiliencia, frescura y salud | **hecha** |
 | 3 | Almacenamiento y series temporales (SQLite) | **hecha** |
 | 4 | Scanner de funding: spreads, fees, slippage | **hecha** |
@@ -151,18 +136,18 @@ dice de que depende la pestana, que es lo que luego cruza la seccion 8.
 
 | # | Seccion | Pestana (en ingles) | Fuentes |
 |---|---|---|---|
-| 7 | Scanner de funding **(hecha)** | Funding Scanner | venues |
+| 7 | Scanner de funding **(hecha)** | Funding Arb | venues |
 | 8 | Estado de fuentes de datos **(hecha)** | Data Sources | todas |
 | 9 | Volumen por par y por venue **(hecha)** | DEX Volume | venues |
 | 10 | Explorador de activos **(hecha, solo perps)** | Explorer | venues + spot CEX |
 | 11 | Paridad de precios entre venues **(hecha)** | Parity | venues + historico |
 | 12 | Pools y yields **(hecha)** | Pools & Yields | DefiLlama |
 | 13 | Bridges entre redes **(hecha)** | Bridges | DefiLlama + tabla propia |
-| 14 | Puntos y competiciones **(hecha)** | Points & Competitions | APIs de venue + manual |
-| 15 | Wallets propias y posiciones **(hecha)** | Tracker | RPC/indexadores + venues |
-| 16 | Registro de arbitrajes de funding **(hecha)** | Funding Tracker | manual + venues |
-| 17 | Ingresos fuera del P&L **(hecha)** | Income | manual |
-| 18 | Calculadora de eficiencia de farmeo **(hecha)** | Farming | manual + venues |
+| 14 | Puntos y competiciones **(sin pantalla)** | — | APIs de venue + manual |
+| 15 | Wallets propias y posiciones **(sin pantalla)** | — | RPC/indexadores + venues |
+| 16 | Registro de arbitrajes de funding **(sin pantalla)** | — | manual + venues |
+| 17 | Ingresos fuera del P&L **(sin pantalla)** | — | manual |
+| 18 | Programas de farmeo **(sin pantalla)** | — | manual + venues |
 | 19 | Calendario economico **(hecha)** | Economic Calendar | TradingView |
 | 19a | Interes abierto por venue y activo **(hecha, CEX parcial)** | Open Interest | venues + 5 CEX + DefiLlama |
 | 19b | Comparador de protocolos **(hecha)** | Compare | DefiLlama + venues |
@@ -185,17 +170,28 @@ herramienta con la que se depura todo lo que viene despues. Sin ella, cuando un
 numero salga raro en la pestana 14 no habra forma de saber si es un dato o una
 API rota.
 
-"Mi Tier List" queda eliminada.
+Las secciones 15 a 17 tuvieron pantalla y se retiraron de la interfaz al
+ordenar la aplicacion en dos areas. Su almacenamiento y sus rutas de API siguen
+en el codigo (`/api/wallets`, `/api/funding-positions`, `/api/income`) como
+base de un area personal futura.
 
-### Operar (no se empieza hasta que 1-11 lleven semanas dando datos correctos)
+Las secciones 14 y 18 (Points & Competitions) se retiraron del menu el 12 de
+diciembre de 2026: solo Perpl publica sus campanas sin clave y el resto era una
+tabla comprobada a mano que caducaba. La pantalla (`screens/Points.tsx`), las
+rutas (`/api/points`, `/api/farming`) y el catalogo siguen en el codigo, pero
+ya no se sondea a Perpl ni figuran sus fuentes en Data Sources.
+
+### Despliegue
 
 | # | Seccion | Estado |
 |---|---|---|
-| 20 | API publica de la app, con claves y rate limit | pendiente |
-| 21 | Signer: custodia y firma | pendiente |
-| 22 | Motor delta-neutral | pendiente |
-| 23 | Riesgo, limites y kill switch | pendiente |
-| 24 | Despliegue en la Pi y lo que vaya a AWS | pendiente |
+| 20 | Arranque con un solo comando: la API sirve la web | **hecha** (`npm start`) |
+| 21 | Guia de despliegue en la Raspberry Pi | pendiente |
+
+### Fuera de alcance
+
+Operar. No hay signer, motor de ejecucion ni automatizacion, y no se van a
+construir mientras el objetivo sea una herramienta de consulta.
 
 ## Que necesita cada pestana
 
@@ -252,7 +248,7 @@ de cada puente. Tiempos y comisiones se curan a mano con fecha de verificacion
 y el resto queda en —. Se declaran aparte las rutas que no pueden salir en
 una lista ordenada por liquidez porque no bloquean fondos (CCTP).
 
-**Points & Competitions.** Decision conservada: **no se copian datos que
+**Points & Competitions (sin pantalla).** Decision conservada: **no se copian datos que
 caducan** (fechas, premios y requisitos cambian cada semana); se enlaza a la
 pagina oficial. Comprobado endpoint a endpoint el 2026-09-09: **ninguno de los
 venues seguidos expone puntos sin autenticacion** (Paradex 401, Lighter 403, el
@@ -265,19 +261,18 @@ los que no coinciden se omiten diciendolo: consultar una direccion EVM contra
 dydx devuelve 404, y traducir eso a "sin posiciones" seria afirmar que la
 wallet no opera alli.
 
-**Tracker.** Dos cosas en una: registro manual de operaciones con calendario de
-resultados, y **wallets propias**. Se meten direcciones y se leen posiciones y
-saldos en todos los venues y redes. Solo lectura, sin claves privadas jamas.
-Es la base para analizar lo propio y disenar bots encima.
+**Wallets propias (sin pantalla).** Se meten direcciones y se leen posiciones
+y saldos en los venues que lo permiten. Solo lectura, sin claves privadas
+jamas.
 
-**Funding Tracker.** Registro de arbitrajes de funding: coste real, funding
+**Registro de arbitrajes (sin pantalla).** Registro de arbitrajes de funding: coste real, funding
 cobrado hora a hora, OI·h y volumen aportado por venue, y coste por 1k OI·h
 para saber que venue sale mas barato de farmear.
 
-**Income.** Ingresos fuera del P&L de trading: comisiones de referidos y
+**Ingresos (sin pantalla).** Ingresos fuera del P&L de trading: comisiones de referidos y
 premios de competiciones, con sus enlaces de referido.
 
-**Farming.** Calculadora de eficiencia: programas de puntos por epoch, acciones
+**Farming (sin pantalla).** Calculadora de eficiencia: programas de puntos por epoch, acciones
 propias, y coste por punto y rentabilidad neta tras fees. El numero que decide
 es el **coste neto por punto**: `(fees - P&L) / puntos`. Si sale negativo, el
 punto no ha costado nada, porque operando se gano mas de lo que se pago en
@@ -326,8 +321,7 @@ cliente no se pueden inventar fuentes.
 
 **El fallo que importa no es que una API se caiga.** Eso se ve al instante. El
 peligroso es que responda 200 OK con datos viejos, con la mitad de los simbolos
-o con un funding congelado. Es silencioso y envenena el scanner y, mas abajo,
-al bot. Por eso no se mide disponibilidad, se mide **frescura y completitud**.
+o con un funding congelado. Es silencioso y envenena el scanner. Por eso no se mide disponibilidad, se mide **frescura y completitud**.
 
 ### Forma: una tabla, no un dashboard
 
@@ -368,8 +362,8 @@ caducidad. Pasada la caducidad se ponen en amarillo por si solas, con el motivo
 
 ### Alertas
 
-Cambio de estado a amarillo o rojo, aviso por Telegram, reutilizando el canal
-que ya existe en el bot anterior. Solo en las transiciones, no en cada ciclo.
+Cambio de estado a amarillo o rojo, aviso por Telegram. Solo en las
+transiciones, no en cada ciclo.
 
 ### Avisos de posicion por Telegram (23 de septiembre de 2026)
 
@@ -410,10 +404,9 @@ cosas distintas y conviene no confundirlas:
 
 - **Lo que se RECOGE** son todos los venues que se puedan leer sin pagar. El
   volumen, el explorador y la paridad viven de la amplitud.
-- **Lo que compara el screener de funding** son los venues que el usuario
-  OPERA, que es `VENUES_DEL_USUARIO`. Comparar la tasa de un sitio donde no vas
-  a abrir nada solo anade columnas. El usuario puede cambiar la seleccion en la
-  pantalla y se le recuerda.
+- **Lo que compara el screener de funding** es una seleccion inicial,
+  `VENUES_SCREENER_POR_DEFECTO`: con todos los venues a la vez la tabla deja de
+  leerse. Quien mira cambia la seleccion en la pantalla y se le recuerda.
 
 Coste: cero en dinero y unas 22 peticiones por minuto en total, contra un
 presupuesto de 240, en una IP publica que puede compartirse con otros procesos.
@@ -546,8 +539,8 @@ consultas de series temporales, que es justo lo que hay que vigilar.
 **`number` para tasas, strings nativos para tamanos.** Los funding rates y APRs
 son `number` (se comparan y se pintan, el error de coma flotante es
 irrelevante). Los **tamanos de orden y precios** viajan como string en el
-formato que pide cada venue, sin pasar por float, hasta el signer. Ahi un
-redondeo si cuesta dinero.
+formato que pide cada venue, sin pasar por float: es su precision, no la
+nuestra.
 
 **`ignore-scripts=true` y `save-exact=true` en npm.** Instalar una dependencia
 no ejecuta codigo de terceros, y las versiones quedan clavadas.
@@ -586,15 +579,10 @@ De ahi salen dos consecuencias practicas:
 Anotado al cerrar la auditoria del 11 de septiembre de 2026, para que el
 despliegue no empiece descubriendolo.
 
-**0. La web usa rutas reales.** Al servir `dist/` hay que devolver
-`index.html` para cualquier ruta que no sea un fichero, o recargar
-`/defi/parity` dara 404. Es una linea en nginx o un `fallback` en el servidor
-que se elija.
-
-**1. Nadie sirve la web compilada.** `apps/web` se compila a `dist/`, pero la
-API solo responde `/api/*`: no hay servidor de estaticos. En desarrollo lo tapa
-Vite. En la Pi hay que decidir entre que la API sirva `dist/` o poner un nginx
-delante. Es lo primero con lo que se tropieza.
+**0 y 1. La web compilada la sirve la API (resuelto el 10 de diciembre de
+2026).** `npm start` compila `apps/web` a `dist/` y la API la sirve en su mismo
+puerto, devolviendo `index.html` para cualquier ruta de la app que no sea un
+fichero: recargar `/defi/parity` funciona. No hace falta nginx.
 
 **2. `DB_PATH` es relativo al directorio de trabajo** (`./data/defi.db`). Con
 systemd hay que fijar `WorkingDirectory`, o la base acabara donde no toca. Y si
@@ -704,10 +692,6 @@ El margen de frescura es 5 min; un fallo de consulta se avisa en su ciclo.
 QFEX mantiene su socket: esta cadencia limita la publicacion del snapshot,
 no la frecuencia de mensajes que decide enviar el proveedor.
 
-Esto **no limita a un bot de ejecucion**: nunca se opera contra un precio de
-hace un minuto. El bot vuelve a consultar precio y libro en el momento de
-ejecutar, sea cual sea la cadencia del collector.
-
 Retencion: resolucion completa 14 dias, agregados por hora a partir de ahi, y
 purga automatica. Los graficos de evolucion (DEX Volume, Parity) leen de los
 agregados, que es exactamente la "foto cada 2 h" de la version anterior.
@@ -716,6 +700,6 @@ agregados, que es exactamente la "foto cada 2 h" de la version anterior.
 
 - No se guardan claves privadas ni seed phrases en el repo, ni en `.env` dentro
   del repo, ni en la base de datos.
-- No se firma nada fuera de `apps/signer`.
+- No se firma ni se opera: no hay ningun proceso con claves.
 - No se muestran datos derivados sin marcar de donde salen.
 - No se anaden dependencias sin mirar quien las mantiene.

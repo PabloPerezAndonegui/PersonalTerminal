@@ -209,9 +209,12 @@ export function FundingScanner({ refreshKey }: { refreshKey: number }) {
         <Stat
           label="Best net APR"
           value={fmt.pct(stats?.bestNetAprPct ?? null)}
-          tone={(stats?.bestNetAprPct ?? 0) >= 0 ? 'pos' : 'neg'}
+          {...(stats?.bestNetAprPct == null ? {} : { tone: stats.bestNetAprPct >= 0 ? 'pos' as const : 'neg' as const })}
         />
-        <Stat label="Aggregate OI" value={usd(stats?.totalOiUsd ?? null)} />
+        <Stat
+          label={stats == null ? 'Aggregate OI' : `Aggregate OI, ${stats.oiVenues} of ${stats.venues} venues`}
+          value={usd(stats?.totalOiUsd ?? null)}
+        />
         <Stat label="Active venues" value={stats === null ? '—' : String(stats.venues)} />
       </div>
 

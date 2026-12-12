@@ -257,7 +257,7 @@ function useSondeo(cargar: (signal: AbortSignal) => Promise<void>, cadaMs: numbe
     let timer: ReturnType<typeof setTimeout>;
     async function vuelta() {
       try {
-        // Con la pestana de fondo no se pide: la IP se comparte con otros bots.
+        // Con la pestana de fondo no se pide: la IP se comparte con otras herramientas.
         if (document.visibilityState !== 'hidden') await cargar(controller.signal);
       } finally {
         if (!controller.signal.aborted) timer = setTimeout(() => void vuelta(), cadaMs);

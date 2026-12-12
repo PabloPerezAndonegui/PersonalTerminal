@@ -11,7 +11,6 @@ import { Explorer } from './screens/Explorer.tsx';
 import { Parity } from './screens/Parity.tsx';
 import { PoolsYields } from './screens/PoolsYields.tsx';
 import { Bridges } from './screens/Bridges.tsx';
-import { Points } from './screens/Points.tsx';
 import { Calendar } from './screens/Calendar.tsx';
 import { Traders } from './screens/Traders.tsx';
 import { OpenInterest } from './screens/OpenInterest.tsx';
@@ -160,7 +159,6 @@ function Pantalla({ id, refreshKey }: { id: string; refreshKey: number }) {
     case 'parity': return <Parity refreshKey={refreshKey} />;
     case 'pools-yields': return <PoolsYields refreshKey={refreshKey} />;
     case 'bridges': return <Bridges refreshKey={refreshKey} />;
-    case 'points': return <Points refreshKey={refreshKey} />;
     case 'calendar': return <Calendar />;
     case 'data-sources': return <DataSources refreshKey={refreshKey} />;
     default: return <p className="none">Unknown section.</p>;
@@ -191,11 +189,11 @@ function Barra({ health, live }: { health: Health | null; live: boolean }) {
       */}
       <a
         className="estado-fuentes"
-        href={href('defi', 'data-sources')}
-        onClick={(e) => { e.preventDefault(); navegar(href('defi', 'data-sources')); }}
+        href={href('data', 'data-sources')}
+        onClick={(e) => { e.preventDefault(); navegar(href('data', 'data-sources')); }}
       >
         {fuentes === undefined ? (
-          <span className="none">{health?.venues.length ?? 0} venues</span>
+          <span className="none">{health === null || health === undefined ? '—' : `${health.venues.length} venues`}</span>
         ) : fuentes.down.length > 0 ? (
           <span className="light light-red" title={`Down: ${fuentes.down.join(', ')}`}>
             {fuentes.down.length} of {fuentes.total} sources down

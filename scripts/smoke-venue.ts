@@ -31,7 +31,7 @@
  * Uso:  npm run smoke            (todos)
  *       npm run smoke -- dydx    (uno)
  */
-import { fundingAprPct, buyCost } from '@defi/core';
+import { fundingAprPct, buyCost, bookMid } from '@defi/core';
 import { REGISTRY, allVenueIds, activeVenueIds, createAdapters } from '@defi/venues';
 
 const pedidos = process.argv.slice(2);
@@ -952,6 +952,10 @@ async function feesPublicadas(venue: string): Promise<{ makerBps: number; takerB
       };
       const c = (d.markets ?? []).find((m) => m.config?.is_open === true)?.config;
       if (c?.maker_fee === undefined || c.taker_fee === undefined) return null;
+      // Desde diciembre de 2026 publica 0 en todos sus campos de comision y la
+      // tabla vigente solo esta en su documentacion: un 0 aqui no es una
+      // tarifa con la que contrastar, es que el dato ya no viene.
+      if (c.maker_fee === 0 && c.taker_fee === 0) return null;
       // Micros a puntos basicos: 1 bps = 100 micros.
       return { makerBps: c.maker_fee / 100, takerBps: c.taker_fee / 100 };
     }
@@ -1177,8 +1181,10 @@ if (conLibro?.fetchBook) {
     console.log(
       `\nfetchBook BTC en ${conLibro.meta.id}: ${book.bids.length} bids / ${book.asks.length} asks (${Date.now() - t0} ms)`,
     );
+    // Contra el mid del propio libro: el del snapshot es de hace unos segundos.
+    const midLibro = bookMid(book) ?? btc.mid;
     for (const notional of [10_000, 100_000, 1_000_000]) {
-      const c = buyCost(book, btc.mid, notional);
+      const c = buyCost(book, midLibro, notional);
       const txt = c.insufficientDepth ? 'sin profundidad suficiente' : `${c.slippageBps.toFixed(2)} bps`;
       console.log(`  comprar ${(notional / 1000).toString().padStart(5)}k USD: ${txt}`);
     }

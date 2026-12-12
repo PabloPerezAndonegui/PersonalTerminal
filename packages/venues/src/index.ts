@@ -8,7 +8,7 @@ export {
   allVenueIds,
   activeVenueIds,
   VENUES_POR_DEFECTO,
-  VENUES_DEL_USUARIO,
+  VENUES_SCREENER_POR_DEFECTO,
   allVenueMeta,
   createAdapters,
 } from './registry.ts';

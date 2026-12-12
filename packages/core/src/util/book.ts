@@ -37,6 +37,25 @@ export function walkBook(levels: readonly BookLevel[], mid: number, notionalUsd:
   return { slippageBps: (weightedCostUsd / notionalUsd) * 10_000, insufficientDepth: false };
 }
 
+/**
+ * Mid del propio libro: la media de su mejor bid y su mejor ask.
+ *
+ * Es la unica referencia valida para `walkBook`. El mid de un snapshot es de
+ * otro instante (y en varios venues es el mark, no el mid), asi que medir un
+ * libro contra el desplaza el coste lo que se haya movido el precio entre las
+ * dos lecturas: medido el 9 de diciembre de 2026 en BTC, comprar 1 M USD salia
+ * mas barato que comprar 10 k, cosa imposible recorriendo un libro.
+ *
+ * null si falta un lado o el libro esta cruzado: no hay mid que dar.
+ */
+export function bookMid(book: OrderBook): number | null {
+  const bid = book.bids[0]?.price;
+  const ask = book.asks[0]?.price;
+  if (bid === undefined || ask === undefined) return null;
+  if (!(bid > 0) || !(ask >= bid)) return null;
+  return (bid + ask) / 2;
+}
+
 /** Coste de abrir un largo (cruza contra asks). */
 export const buyCost = (book: OrderBook, mid: number, notionalUsd: number): ExecCost =>
   walkBook(book.asks, mid, notionalUsd);

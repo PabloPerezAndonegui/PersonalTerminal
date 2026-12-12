@@ -13,6 +13,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "node --test \"packages/**/*.test.ts\" \"apps/**/*.test.ts\"",
+    "build": "npm run build --workspace @defi/web",
+    "start": "npm run build && npm run api",
     "api": "node --env-file-if-exists=.env apps/api/src/main.ts",
     "smoke": "node scripts/smoke-venue.ts",
     "verify-oi": "node scripts/verify-oi-convention.ts",

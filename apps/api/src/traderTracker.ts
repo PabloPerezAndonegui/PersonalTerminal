@@ -22,7 +22,7 @@ import { listTraders, type Trader } from '@defi/storage';
  *     intervalo. Con 10 traders y 60 s, sale una peticion cada 6 s.
  *  2. **Esperar mas tras un fallo.** Cada fallo dobla la espera de ESE trader,
  *     hasta un tope. Un venue caido no se convierte en una tormenta de
- *     reintentos desde una IP que se comparte con otros bots.
+ *     reintentos desde una IP que se comparte con otras herramientas.
  *  3. **Que pausar pare de verdad.** No basta con dejar de pedir: una
  *     respuesta que ya venia en camino no puede resucitar a un pausado. Por
  *     eso cada peticion lleva un testigo y al volver se comprueba que el

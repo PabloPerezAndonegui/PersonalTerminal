@@ -491,7 +491,7 @@ function PositionsPanel() {
               <span className={p.side === 'long' ? 'pos' : 'neg'}>{p.side.toUpperCase()}</span>
               <span className="num">{usd(p.notionalUsd)}</span>
               <span className="num none">Entry {p.entryPrice === null ? '—' : p.entryPrice}</span>
-              <span className={`num ${(p.unrealizedPnlUsd ?? 0) >= 0 ? 'pos' : 'neg'}`}>
+              <span className={`num ${p.unrealizedPnlUsd === null ? 'none' : p.unrealizedPnlUsd >= 0 ? 'pos' : 'neg'}`}>
                 PnL {usd(p.unrealizedPnlUsd)}
               </span>
               <span className="num none">{p.leverage === null ? '—' : `${p.leverage}x`}</span>
@@ -515,7 +515,7 @@ function PositionsPanel() {
               <span className={f.p.side === 'long' ? 'pos' : 'neg'}>{f.p.side.toUpperCase()}</span>
               <span className="num">{usd(f.p.notionalUsd)}</span>
               <span className="num none">Entry {f.p.entryPrice === null ? '—' : f.p.entryPrice}</span>
-              <span className={`num ${(f.p.unrealizedPnlUsd ?? 0) >= 0 ? 'pos' : 'neg'}`}>
+              <span className={`num ${f.p.unrealizedPnlUsd === null ? 'none' : f.p.unrealizedPnlUsd >= 0 ? 'pos' : 'neg'}`}>
                 PnL {usd(f.p.unrealizedPnlUsd)}
               </span>
               <span className="num none">{f.p.leverage === null ? '—' : `${f.p.leverage}x`}</span>

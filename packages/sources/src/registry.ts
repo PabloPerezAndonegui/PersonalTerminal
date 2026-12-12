@@ -80,16 +80,6 @@ export const NON_VENUE_SOURCES: readonly DataSourceMeta[] = [
     docsUrl: 'https://defillama.com/docs/api',
     feeds: [{ section: 'bridges', criticality: 'partial' }],
   },
-  {
-    // El unico venue que publica sus competiciones y puntos sin clave.
-    id: 'perpl-campaigns',
-    label: 'Perpl campaigns',
-    provider: 'Perpl',
-    kind: 'aggregator',
-    cadence: 'hourly',
-    docsUrl: null,
-    feeds: [{ section: 'points', criticality: 'partial' }],
-  },
   // Open Interest. Las cinco CEX se leen por su API publica y DefiLlama da el
   // resto, mas los ingresos y el TVL de Compare. Faltaban aqui: su salud ya se
   // media, pero Data Sources no las ensenaba (hallazgo de la auditoria).
@@ -147,19 +137,6 @@ export const NON_VENUE_SOURCES: readonly DataSourceMeta[] = [
     cadence: 'live (widget)',
     docsUrl: 'https://www.tradingview.com/widget-docs/',
     feeds: [{ section: 'calendar', criticality: 'partial' }],
-  },
-  {
-    id: 'points-manual',
-    label: 'Manually verified points campaigns',
-    provider: 'manual',
-    kind: 'manual',
-    // Caduca sola: pasada la fecha se pone amarilla con "sin verificar desde X"
-    // para que un dato viejo no se disfrace de dato vivo.
-    cadence: 'manual, expires',
-    docsUrl: null,
-    feeds: [
-      { section: 'points', criticality: 'partial' },
-    ],
   },
 ];
 

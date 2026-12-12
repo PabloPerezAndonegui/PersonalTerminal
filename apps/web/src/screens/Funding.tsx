@@ -11,7 +11,7 @@ import { FundingScanner } from './FundingScanner.tsx';
  * Solo se monta una a la vez. No es por tidiness: la vista de APR neto pide los
  * libros de ordenes de los 40 mejores cruces en cada ciclo, y tenerla montada
  * de fondo mientras se mira la matriz serian 80 peticiones por minuto a los
- * venues para nada, desde la IP que compartes con tus bots.
+ * venues para nada, desde una IP compartida con otras herramientas.
  */
 
 type Vista = 'screener' | 'net';

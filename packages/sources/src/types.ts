@@ -53,7 +53,6 @@ export type SectionId =
   | 'parity'
   | 'pools-yields'
   | 'bridges'
-  | 'points'
   | 'calendar'
   | 'terminal'
   | 'traders'
@@ -72,7 +71,6 @@ export const SECTION_LABELS: Readonly<Record<SectionId, string>> = {
   parity: 'Parity',
   'pools-yields': 'Pools & Yields',
   bridges: 'Bridges',
-  points: 'Points & Competitions',
   calendar: 'Economic Calendar',
   terminal: 'Terminal',
   traders: 'Hyperliquid Tracker',
@@ -87,7 +85,6 @@ export const SECTION_AREA: Readonly<Record<SectionId, AreaId>> = {
   bridges: 'defi',
   explorer: 'defi',
   parity: 'defi',
-  points: 'defi',
   calendar: 'defi',
   'data-sources': 'data',
   terminal: 'trading',
@@ -112,7 +109,6 @@ export const SECTION_ORDER: readonly SectionId[] = [
   'bridges',
   'explorer',
   'parity',
-  'points',
   'calendar',
   // Trading
   'terminal',

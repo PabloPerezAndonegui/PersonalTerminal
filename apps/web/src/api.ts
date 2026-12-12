@@ -210,7 +210,9 @@ export interface ScannerResponse {
   readonly shown: number;
   readonly opportunities: readonly Opportunity[];
   readonly stats: {
-    readonly totalOiUsd: number;
+    /** Las dos patas de cada contrato, solo de los venues con convencion medida. */
+    readonly totalOiUsd: number | null;
+    readonly oiVenues: number;
     readonly venues: number;
     readonly symbols: number;
     readonly listings: number;

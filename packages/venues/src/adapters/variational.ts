@@ -18,9 +18,12 @@ export const VARIATIONAL_META: VenueMeta = {
   // liquidacion. La cadencia de cobro real va en `funding_interval_s` y es de
   // 4 u 8 horas segun el mercado.
   fundingIntervalHours: YEAR_HOURS,
-  // SIN CONTRASTAR: no publica comisiones en /metadata/stats. Lo que si
-  // publica es `base_spread_bps` por mercado, que es otra cosa.
-  fees: { makerBps: null, takerBps: null, freeClose: false },
+  // Sin comision de negociacion: "There are no trading fees on Omni"
+  // (docs.variational.io/omni/trading/fees, leido el 10 de diciembre de 2026).
+  // No las publica en /metadata/stats; lo que si publica es `base_spread_bps`
+  // por mercado. Su coste real es ese spread, que ya se mide aparte con su
+  // bid y su ask: aqui va solo la comision.
+  fees: { makerBps: 0, takerBps: 0, freeClose: false },
   capabilities: { predictedFunding: false, orderBook: false, trading: true, publicPositions: false },
 };
 
@@ -97,11 +100,12 @@ export class VariationalAdapter implements VenueAdapter {
         renombre?.symbol ?? (swap ? ACTIVO_DEL_SWAP[nativeName] ?? nativeName : nativeName),
       );
 
-      // El interes abierto viene partido en largos y cortos, y ya en USD.
-      const oi = isRecord(row['open_interest'])
-        ? (num(row['open_interest']['long_open_interest']) ?? 0) +
-          (num(row['open_interest']['short_open_interest']) ?? 0)
-        : null;
+      // El interes abierto viene partido en largos y cortos, y ya en USD. Si
+      // falta uno de los dos lados no hay cifra: sumar el otro con un cero
+      // daria la mitad sin avisar.
+      const oiLargo = isRecord(row['open_interest']) ? num(row['open_interest']['long_open_interest']) : null;
+      const oiCorto = isRecord(row['open_interest']) ? num(row['open_interest']['short_open_interest']) : null;
+      const oi = oiLargo === null || oiCorto === null ? null : oiLargo + oiCorto;
 
       const quotes = isRecord(row['quotes']) && isRecord(row['quotes']['base'])
         ? row['quotes']['base']

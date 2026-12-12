@@ -29,7 +29,7 @@ const persister = new SnapshotPersister({ db, intervalMs: PERSIST_INTERVAL_MS })
 
 const collector = new Collector({
   adapters: createAdapters(activeVenueIds()),
-  // Presupuesto de una Pi que comparte IP publica con los otros bots.
+  // Presupuesto de una Pi que comparte IP publica con otras herramientas.
   budget: { maxWebsockets: 8, maxRequestsPerMinute: 240 },
   intervalMs: COLLECT_INTERVAL_MS,
 });

@@ -4,12 +4,16 @@
  * Compone collector, almacenamiento y API en un solo proceso, que es lo que
  * corre en la Raspberry. La frontera entre ellos esta en el codigo, asi que
  * separarlos el dia que haga falta es cambiar como se arranca, no reescribir.
+ * Si la web esta compilada, este mismo proceso la sirve.
  *
- * Aqui NO hay claves de ningun tipo: la firma vive en apps/signer, aparte.
+ * Aqui NO hay claves de ningun tipo: la aplicacion solo lee datos publicos.
  */
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Collector, PollingSource } from '@defi/collector';
 import { activeVenueIds, createAdapters, REGISTRY, fetchPools, fetchBridges, fetchHyperliquidFills,
-  fetchLifiRoutes, fetchDebridgeRoutes, fetchBridgeAggregators, fetchPerplCampaigns, fetchEconomicCalendar,
+  fetchLifiRoutes, fetchDebridgeRoutes, fetchBridgeAggregators, fetchEconomicCalendar,
 } from '@defi/venues';
 import {
   openDatabase, SnapshotPersister, writeHealth, runRetention, retentionPending, DEFAULT_RETENTION,
@@ -35,6 +39,12 @@ const PORT = Number(process.env['API_PORT'] ?? 8080);
 // 127.0.0.1 por defecto: desde fuera se llega por Tailscale, nunca abriendo un
 // puerto del router. Ver ARCHITECTURE.md.
 const HOST = process.env['API_HOST'] ?? '127.0.0.1';
+// Nombres por los que se entra ademas de localhost y de una IP (ver guard.ts).
+const ALLOWED_HOSTS = (process.env['API_ALLOWED_HOSTS'] ?? '')
+  .split(',').map((h) => h.trim().toLowerCase()).filter((h) => h !== '');
+// La web compilada, si existe. `npm start` la compila antes de arrancar.
+const WEB_DIR = process.env['WEB_DIR'] ?? fileURLToPath(new URL('../../web/dist', import.meta.url));
+const HAY_WEB = existsSync(join(WEB_DIR, 'index.html'));
 const DB_PATH = process.env['DB_PATH'] ?? './data/defi.db';
 const COLLECT_INTERVAL_MS = Number(process.env['COLLECT_INTERVAL_MS'] || 120_000);
 const PERSIST_INTERVAL_MS = Number(process.env['PERSIST_INTERVAL_MS'] || 360_000);
@@ -46,7 +56,7 @@ const db = openDatabase({ path: DB_PATH });
 const persister = new SnapshotPersister({ db, intervalMs: PERSIST_INTERVAL_MS });
 
 // Solo los venues activos: el registro sabe leer mas, pero cada uno gasta
-// peticiones de una IP que se comparte con otros bots. Se cambia con VENUES.
+// peticiones de una IP que se comparte con otras herramientas. Se cambia con VENUES.
 const activos = activeVenueIds();
 const adapters = createAdapters(activos);
 const collector = new Collector({
@@ -110,13 +120,8 @@ const calendarSource = new PollingSource({
   count: (e) => e.length,
 });
 
-// Competiciones y puntos que el venue publica. Solo Perpl lo hace sin clave.
-const campaignsSource = new PollingSource({
-  id: 'perpl-campaigns',
-  intervalMs: 3_600_000,
-  fetch: fetchPerplCampaigns,
-  count: (c) => c.length,
-});
+// Las campanas de puntos no se sondean: su pantalla esta retirada del menu y
+// pedirlas cada hora seria gastar peticiones en un dato que nadie mira.
 const aggregatorsSource = new PollingSource({
   id: 'defillama-bridge-aggregators',
   intervalMs: 3_600_000,
@@ -271,12 +276,13 @@ const server = createApi({
   bridges: bridgesSource,
   bridgeRoutes: [lifiSource, debridgeSource],
   bridgeAggregators: aggregatorsSource,
-  campaigns: campaignsSource,
   calendar: calendarSource,
   traders: tracker,
   alerts,
   sustainability: new SustainabilityIndex({ db }),
   openInterest,
+  allowedHosts: ALLOWED_HOSTS,
+  ...(HAY_WEB ? { webDir: WEB_DIR } : {}),
 });
 
 collector.start();
@@ -285,12 +291,14 @@ bridgesSource.start();
 lifiSource.start();
 debridgeSource.start();
 aggregatorsSource.start();
-campaignsSource.start();
 calendarSource.start();
 tracker?.start();
 openInterest.start();
 server.listen(PORT, HOST, () => {
   console.log(`API en http://${HOST}:${PORT}`);
+  console.log(HAY_WEB
+    ? `web en http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}`
+    : 'web sin compilar: `npm start` la compila y la sirve desde aqui');
   console.log(`base de datos: ${DB_PATH}`);
   console.log(`venues: ${collector.venues.join(', ')}`);
   for (const r of collector.rejected) console.log(`RECHAZADO ${r.venue}: ${r.reason}`);
@@ -304,7 +312,6 @@ const cerrar = () => {
   lifiSource.stop();
   debridgeSource.stop();
   aggregatorsSource.stop();
-  campaignsSource.stop();
   calendarSource.stop();
   tracker?.stop();
   openInterest.stop();

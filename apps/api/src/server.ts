@@ -2,12 +2,12 @@ import { createServer as createHttpServer, type IncomingMessage, type ServerResp
 import type { DatabaseSync } from 'node:sqlite';
 import type { MarketSnapshot, OrderBook, VenueMeta } from '@defi/core';
 import {
-  buyCost, sellCost, toHourly, addressKind,
+  buyCost, sellCost, bookMid, toHourly, addressKind,
   clasificar, precioDeReferencia, CLASES, type ClaseActivo, familiaDe, familiasDeBusqueda,
 } from '@defi/core';
 import type { VenueAdapter, Pool, Bridge, ProveedorRutas, AgregadorBridge, Campana, EventoEconomico } from '@defi/venues';
 import {
-  VENUES_DEL_USUARIO,
+  VENUES_SCREENER_POR_DEFECTO, FICHA_DEX,
   bridgeChains, routesBetween, AUSENTES_POR_DISENO, conecta, estadoCampana, enlaceOficial,
   POINTS_PROGRAMS, POINTS_STALE_AFTER_DAYS, pointsFreshness, daysSince,
   fetchHyperliquidCandles, esIntervalo, INTERVALOS, fetchLibroHl,
@@ -31,6 +31,8 @@ import {
 } from '@defi/storage';
 import { traderStatus, type TraderState } from './traderTracker.ts';
 import { escanearParidad, historiaParidad } from './parityScan.ts';
+import { comprobarPeticion, ORIGENES_LOCALES } from './guard.ts';
+import { servirWeb } from './staticWeb.ts';
 import { CatalogoHyperliquid } from './hlCatalogo.ts';
 import type { AlertsStatus } from './alertService.ts';
 import type { Sostenibilidad } from './sustainability.ts';
@@ -105,10 +107,15 @@ export interface ApiDeps {
     /** Salud de sus fuentes (CEX y DefiLlama), para Data Sources. */
     health?(): SourceHealth[];
   } | undefined;
+  /**
+   * Nombres de host admitidos ademas de `localhost` y de cualquier IP literal
+   * (ver `guard.ts`). Hace falta para entrar por un nombre de red privada.
+   */
+  readonly allowedHosts?: readonly string[] | undefined;
+  /** Carpeta con la web compilada. Ausente = la API no sirve la web. */
+  readonly webDir?: string | undefined;
 }
 
-/** Origenes admitidos. La API escucha en 127.0.0.1: solo la web local la usa. */
-const ORIGENES_LOCALES = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
 function aplicarCors(req: IncomingMessage, res: ServerResponse): void {
   const origin = req.headers.origin;
@@ -127,8 +134,8 @@ function aplicarCors(req: IncomingMessage, res: ServerResponse): void {
  *
  * Cambiar el horizonte o el modo de fees NO cambia que libros hacen falta: solo
  * la aritmetica de amortizacion. Sin cache, cada clic en la pantalla dispara 80
- * peticiones a los venues, que en una Pi que comparte IP publica con los otros
- * bots es la forma mas rapida de comerse el rate limit.
+ * peticiones a los venues, que en una Pi que comparte IP publica con otras
+ * herramientas es la forma mas rapida de comerse el rate limit.
  *
  * La caducidad va atada al ciclo de recogida: pedir el libro mas a menudo que
  * el resto de los datos no aporta nada, porque el snapshot con el que se
@@ -210,6 +217,7 @@ async function manejar(
   hl: CatalogoHyperliquid,
   librosHl: BookCache,
 ): Promise<void> {
+  comprobarPeticion(req, deps.allowedHosts ?? []);
   aplicarCors(req, res);
   if (req.method === 'OPTIONS') {
     res.writeHead(204).end();
@@ -321,6 +329,12 @@ async function manejar(
     return sendJson(res, 200, { deleted: id });
   }
 
+  // Todo lo que no es API es la web: sus ficheros, o `index.html` para una
+  // ruta de la app.
+  if (deps.webDir !== undefined && ruta !== '/api' && !ruta.startsWith('/api/') && (metodo === 'GET' || metodo === 'HEAD')) {
+    if (await servirWeb(res, deps.webDir, ruta, metodo === 'HEAD')) return;
+  }
+
   throw notFound();
 }
 
@@ -383,10 +397,8 @@ function fuentes(res: ServerResponse, deps: ApiDeps, widgets: WidgetHealth): voi
     ...(deps.bridges === undefined ? [] : [{ id: 'defillama-bridges', health: deps.bridges.health() }]),
     ...(deps.bridgeRoutes ?? []).map((f) => ({ id: f.id, health: f.health() })),
     ...(deps.bridgeAggregators === undefined ? [] : [{ id: 'defillama-bridge-aggregators', health: deps.bridgeAggregators.health() }]),
-    ...(deps.campaigns === undefined ? [] : [{ id: 'perpl-campaigns', health: deps.campaigns.health() }]),
     ...(deps.calendar === undefined ? [] : [{ id: 'forexfactory-calendar', health: deps.calendar.health() }]),
     ...(deps.openInterest?.health?.() ?? []).map((h) => ({ id: h.venue, health: h })),
-    { id: 'points-manual', health: saludDePuntos() },
     // Un widget sin reporte reciente se queda en null: amarillo "sin reportar",
     // que es exactamente lo que se sabe de el.
     ...NON_VENUE_SOURCES.filter((f) => f.kind === 'widget').flatMap((f) => {
@@ -431,17 +443,16 @@ function fuentes(res: ServerResponse, deps: ApiDeps, widgets: WidgetHealth): voi
  * servidor y con pruebas, y no en la pantalla.
  *
  * No pide libros: es la vista barata. Con ~240 simbolos por cinco venues pedir
- * profundidad seria reventar el rate limit de la IP que compartes con tus bots.
+ * profundidad seria reventar el rate limit de una IP compartida con otras herramientas.
  */
 function matriz(res: ServerResponse, deps: ApiDeps, url: URL): void {
   const todos = [...deps.metas.keys()];
   const pedidos = listParam(url, 'venues');
-  // Sin eleccion explicita se comparan los venues que OPERA el usuario, no
-  // todos los que se recogen. Se recogen diez porque el volumen y la paridad
-  // quieren amplitud; comparar el funding de un sitio donde no vas a abrir
-  // nada solo mete columnas vacias. La eleccion del usuario manda y la web se
-  // la recuerda.
-  const porDefecto = todos.filter((v) => VENUES_DEL_USUARIO.includes(v));
+  // Sin eleccion explicita se compara la seleccion inicial del screener, no
+  // todos los venues que se recogen: se recogen todos porque el volumen y la
+  // paridad quieren amplitud, y aqui tantas columnas dejan de leerse. La
+  // eleccion de quien mira manda y la web se la recuerda.
+  const porDefecto = todos.filter((v) => VENUES_SCREENER_POR_DEFECTO.includes(v));
   const venues = pedidos.length === 0
     ? (porDefecto.length > 0 ? porDefecto : todos)
     : todos.filter((v) => pedidos.includes(v));
@@ -557,9 +568,12 @@ async function scanner(
         books.get(op.longVenue, op.symbol, () => largo.fetchBook!(op.symbol)),
         books.get(op.shortVenue, op.symbol, () => corto.fetchBook!(op.symbol)),
       ]);
-      const midLargo = largo.snapshot().get(op.symbol)?.mid;
-      const midCorto = corto.snapshot().get(op.symbol)?.mid;
-      if (!largoRes.book || !cortoRes.book || midLargo === undefined || midCorto === undefined) return op;
+      if (!largoRes.book || !cortoRes.book) return op;
+      // Contra el mid del PROPIO libro, no el del snapshot: son de instantes
+      // distintos y la diferencia se colaria como coste (ver `bookMid`).
+      const midLargo = bookMid(largoRes.book);
+      const midCorto = bookMid(cortoRes.book);
+      if (midLargo === null || midCorto === null) return op;
 
       const ahora = Date.now();
       const edades = {
@@ -582,14 +596,31 @@ async function scanner(
 
   // Interes abierto agregado: se suma UNA vez por venue y simbolo, no por
   // oportunidad, o cada activo se contaria tantas veces como pares forme.
-  let totalOiUsd = 0;
+  //
+  // Va en la base GLOBAL (las dos patas de cada contrato), la misma que usa la
+  // pantalla de Open Interest: unos venues publican una pata y otros las dos,
+  // y sumarlos tal cual mezcla cifras que difieren por un factor de dos. Un
+  // venue cuya convencion no esta medida no entra, y se dice cuantos entran.
+  let totalOiUsd: number | null = null;
+  let oiVenues = 0;
   let simbolos = 0;
   const distintos = new Set<string>();
-  for (const porSimbolo of snapshots.values()) {
+  for (const [venue, porSimbolo] of snapshots) {
+    const convencion = FICHA_DEX[venue]?.convention;
+    const factor = convencion === 'single' ? 2 : convencion === 'double' ? 1 : null;
+    let suma = 0;
+    let conDato = false;
     for (const s of porSimbolo.values()) {
-      if (s.openInterestUsd !== null) totalOiUsd += s.openInterestUsd;
+      if (factor !== null && s.openInterestUsd !== null) {
+        suma += s.openInterestUsd * factor;
+        conDato = true;
+      }
       distintos.add(s.symbol);
       simbolos++;
+    }
+    if (conDato) {
+      totalOiUsd = (totalOiUsd ?? 0) + suma;
+      oiVenues++;
     }
   }
 
@@ -600,6 +631,7 @@ async function scanner(
     opportunities: completas,
     stats: {
       totalOiUsd,
+      oiVenues,
       venues: snapshots.size,
       symbols: distintos.size,
       listings: simbolos,
@@ -1030,33 +1062,6 @@ async function reportarWidget(
   sendJson(res, 202, { recorded: id });
 }
 
-function saludDePuntos(): SourceHealth {
-  const { stale, oldestDays } = pointsFreshness();
-  const caducada = stale.length > 0;
-
-  return {
-    venue: 'points-manual',
-    status: caducada ? 'degraded' : 'ok',
-    reason: caducada
-      ? `${stale.length} entries unverified for over ${POINTS_STALE_AFTER_DAYS} days`
-      : null,
-    // La "ultima vez correcta" es la comprobacion manual mas reciente.
-    lastOkAt: oldestDays === null ? null : Date.now() - oldestDays * 86_400_000,
-    lastErrorAt: null,
-    lastError: null,
-    consecutiveFailures: 0,
-    symbolCount: POINTS_PROGRAMS.length,
-    baselineSymbolCount: null,
-    coverageRatio: null,
-    // No hay peticion, asi que no hay latencia que medir: null, nunca 0.
-    latencyP50Ms: null,
-    latencyP95Ms: null,
-    errorRatePct: 0,
-    cyclesTotal: 0,
-    declaredRequestsPerMinute: 0,
-  };
-}
-
 /**
  * Puntos y competiciones.
  *
@@ -1129,8 +1134,8 @@ async function paridadProfundidad(res: ServerResponse, deps: ApiDeps, url: URL, 
     const { book } = await books.get(venue, symbol, () => adapter.fetchBook!(symbol));
     const mejorBid = book?.bids[0]?.price;
     const mejorAsk = book?.asks[0]?.price;
-    if (book === null || mejorBid === undefined || mejorAsk === undefined) return { venue, available: false, reason: 'empty book' };
-    const mid = (mejorBid + mejorAsk) / 2;
+    const mid = book === null ? null : bookMid(book);
+    if (book === null || mid === null || mejorBid === undefined || mejorAsk === undefined) return { venue, available: false, reason: 'empty book' };
     const c = lado === 'buy' ? buyCost(book, mid, notional) : sellCost(book, mid, notional);
     if (c.insufficientDepth) return { venue, available: false, reason: `book too thin for ${notional} USD` };
     const precio = lado === 'buy' ? mid * (1 + c.slippageBps / 10_000) : mid * (1 - c.slippageBps / 10_000);
@@ -1943,7 +1948,7 @@ async function velas(res: ServerResponse, deps: ApiDeps, url: URL, hl: CatalogoH
  *
  * Pasa por la MISMA cache que usa el scanner, con su tiempo de vida. No es un
  * detalle de rendimiento: el libro se pide por simbolo y la IP se comparte con
- * otros bots, asi que sin cache cada repintado de la pantalla seria una
+ * otras herramientas, asi que sin cache cada repintado de la pantalla seria una
  * peticion nueva al venue. Y como la cache guarda tambien los fallos, un venue
  * que este dando error no se reintenta en bucle a cada clic.
  *

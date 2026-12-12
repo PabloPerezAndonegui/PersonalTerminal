@@ -59,9 +59,15 @@ export interface FilaParidad {
    */
   readonly spreadPct: number | null;
   /**
+   * Spread de las patas que SI cotizan, en %. Es lo que se descuenta del neto:
+   * un coste conocido no se perdona porque falte el de la otra pata.
+   */
+  readonly knownSpreadPct: number;
+  /**
    * Lo que queda si la diferencia vuelve a cero, en %: bruto menos comisiones
-   * y menos spread. null si faltan las comisiones de alguna pata. Si falta el
-   * spread de alguna, el neto se da sin el y `netIncludesSpread` es false.
+   * y menos el spread conocido. null si faltan las comisiones de alguna pata.
+   * Si alguna pata no cotiza, falta su spread y `netIncludesSpread` es false:
+   * el neto es entonces un techo, no una estimacion.
    */
   readonly netAtZeroPct: number | null;
   readonly netIncludesSpread: boolean;
@@ -183,7 +189,8 @@ export function escanearParidad(
       gapPct,
       feesPct,
       spreadPct,
-      netAtZeroPct: feesPct === null ? null : gapPct - feesPct - (spreadPct ?? 0),
+      knownSpreadPct: (sc ?? 0) + (sr ?? 0),
+      netAtZeroPct: feesPct === null ? null : gapPct - feesPct - (sc ?? 0) - (sr ?? 0),
       netIncludesSpread: spreadPct !== null,
       carryPctPerDay: (rich.fundingHourly - cheap.fundingHourly) * 24 * 100,
     });

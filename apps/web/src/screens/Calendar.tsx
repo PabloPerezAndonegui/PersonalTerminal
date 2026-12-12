@@ -296,7 +296,7 @@ function TablaSemana({ vista }: { vista: ReactNode }) {
       </div>
 
       {data?.stale === true && (
-        <div className="degraded-note">Calendar from {new Date(data.asOf ?? 0).toLocaleString()}</div>
+        <div className="degraded-note">Calendar from {data.asOf == null ? 'an earlier copy' : new Date(data.asOf).toLocaleString()}</div>
       )}
 
       <div className="table-wrap calendario">
